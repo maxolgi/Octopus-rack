@@ -124,20 +124,13 @@ jobs:
           objdump -p plugin.dll | Select-String "DLL Name"
           objdump -p engines\engine1.dll | Select-String "DLL Name"
 
-      # The .vcvplugin (tar+zstd) format is VCV-library infrastructure and
-      # VCV builds from source anyway; a zip of the staged folder is what
-      # manual Windows installation actually uses.
-      - name: Package plugin folder
-        run: |
-          $ErrorActionPreference = "Stop"
-          $v = (Get-Content plugin.json -Raw | ConvertFrom-Json).version
-          Compress-Archive -Path dist\Octopus -DestinationPath "dist\Octopus-$v-win-x64.zip"
-
+      # build_win.ps1 stages dist\Octopus\ and packages the .vcvplugin
+      # (tar+zstd via MSYS2) — same format and naming as the Linux build.
       - name: Upload plugin artifact
         uses: actions/upload-artifact@v4
         with:
           name: octopus-win-x64
-          path: dist/Octopus-*.zip
+          path: dist/*.vcvplugin
 
   release:
     name: Publish dev release
@@ -175,5 +168,5 @@ jobs:
           make_latest: true
           files: |
             dist-linux/*.vcvplugin
-            dist-win/*.zip
+            dist-win/*.vcvplugin
           generate_release_notes: true

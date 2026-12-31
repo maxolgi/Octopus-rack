@@ -105,6 +105,22 @@ New-Item -ItemType Directory -Force -Path (Join-Path $stage "engines") | Out-Nul
 Copy-Item "plugin.dll", "plugin.json" $stage -Force
 Copy-Item "engines\*.dll" (Join-Path $stage "engines") -Force
 
+# --- Package .vcvplugin (tar+zstd, the format the Linux build produces) ---
+# Windows' built-in tar is bsdtar (no --no-xattrs) and PowerShell pipes
+# mangle binaries, so package via a temp .tar with MSYS2's GNU tools;
+# zstd is not in MSYS2's base, pacman brings it in.
+$msysBin = "C:\msys64\usr\bin"
+if (-not (Test-Path "$msysBin\zstd.exe")) {
+    & "$msysBin\pacman.exe" -S --noconfirm zstd
+    if ($LASTEXITCODE -ne 0) { Write-Host "FAIL: pacman install zstd" -ForegroundColor Red; exit 1 }
+}
+$pkg = "dist\Octopus-$($manifest.version)-win-x64.vcvplugin"
+& "$msysBin\tar.exe" --no-xattrs -cf build\pkg.tar -C dist Octopus
+if ($LASTEXITCODE -ne 0) { Write-Host "FAIL: tar packaging" -ForegroundColor Red; exit 1 }
+& "$msysBin\zstd.exe" -19 -f -o $pkg build\pkg.tar
+if ($LASTEXITCODE -ne 0) { Write-Host "FAIL: zstd packaging" -ForegroundColor Red; exit 1 }
+Remove-Item build\pkg.tar -Force
+
 Write-Host ""
-Write-Host "Build successful: plugin.dll ($($manifest.version))" -ForegroundColor Green
+Write-Host "Build successful: $pkg" -ForegroundColor Green
 Write-Host "  Manual install: copy dist\Octopus to %LOCALAPPDATA%\Rack2\plugins-win-x64\" -ForegroundColor Cyan

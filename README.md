@@ -62,9 +62,13 @@ to `vendor\Rack-SDK`:
 powershell -ExecutionPolicy Bypass -File build_win.ps1
 ```
 
-Builds `plugin.dll` plus the four `engines\engineN.dll` copies and stages
-an installable folder in `dist\Octopus\` — copy it to
-`%LOCALAPPDATA%\Rack2\plugins-win-x64\`. Differences from Linux: the
+Builds `plugin.dll` plus the four `engines\engineN.dll` copies, stages an
+installable folder in `dist\Octopus\` (copy it to
+`%LOCALAPPDATA%\Rack2\plugins-win-x64\`) and packages
+`dist\Octopus-<version>-win-x64.vcvplugin` — the same package format the
+Linux build produces. Packaging uses MSYS2's GNU tar + zstd (zstd is
+installed via pacman on demand; the Windows built-in bsdtar lacks the
+options the SDK's dist target relies on). Differences from Linux: the
 `multi-test`/`dltest` checks are not ported yet, and the per-instance
 engine copies stay in `userDir\octopus_engines` after loading, because
 Windows cannot delete a mapped DLL (failed loads clean up; loaded ones
