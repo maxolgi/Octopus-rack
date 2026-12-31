@@ -3,15 +3,39 @@ name: Build
 on:
   push:
     branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Cancel superseded runs on the same ref.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Pinned to match the vendored SDK used in local development. The
+  # "latest" download URL is a redirect to a moving target; bump this
+  # (and the README download line) deliberately, together.
+  RACK_SDK_VERSION: "2.6.6"
 
 jobs:
   build:
     name: Build (Linux x64)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # contents: write is exercised only by the tag-release step; fork PRs
+    # get a read-only token regardless.
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
         with:
           # octopus/ carries the nested firmware submodule
           submodules: recursive
@@ -19,13 +43,20 @@ jobs:
       - name: Install build deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential libasound2-dev unzip curl
+          sudo apt-get install -y build-essential libasound2-dev unzip curl jq
 
-      # Same download the README documents; RACK_DIR defaults to vendor/Rack-SDK
+      - name: Cache Rack SDK
+        id: sdk
+        uses: actions/cache@v4
+        with:
+          path: vendor/Rack-SDK
+          key: rack-sdk-${{ env.RACK_SDK_VERSION }}-lin-x64
+
       - name: Fetch Rack SDK
+        if: steps.sdk.outputs.cache-hit != 'true'
         run: |
           mkdir -p vendor && cd vendor
-          curl -sL -o sdk.zip https://vcvrack.com/downloads/Rack-SDK-latest-lin-x64.zip
+          curl -sL -o sdk.zip "https://vcvrack.com/downloads/Rack-SDK-${RACK_SDK_VERSION}-lin-x64.zip"
           unzip -qo sdk.zip && rm sdk.zip
 
       - name: Build plugin
@@ -34,5 +65,26 @@ jobs:
       # dltest (dlopen libRack) stays local-only: libRack's runtime deps are
       # a desktop audio stack (libjack, libpulsecommon-17, libFLAC.so.14)
       # whose sonames do not exist on ubuntu-latest.
-      - name: Tests
+      - name: Test
         run: make multi-test
+
+      - name: Check tag matches plugin version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          pkg="$(jq -r .version plugin.json)"
+          if [ "$tag" != "$pkg" ]; then
+            echo "tag v$tag does not match plugin.json version $pkg"
+            exit 1
+          fi
+
+      - name: Package .vcvplugin
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: make dist
+
+      - name: Upload release asset
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          files: dist/*.vcvplugin
+          generate_release_notes: true

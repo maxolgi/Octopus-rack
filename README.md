@@ -28,11 +28,11 @@ cd Octopus-rack
 ```
 
 The vendored Rack SDK (`vendor/Rack-SDK`, gitignored) is downloaded
-separately:
+separately — CI pins the same version, bump both together:
 
 ```sh
 mkdir -p vendor && cd vendor
-curl -sL -o sdk.zip https://vcvrack.com/downloads/Rack-SDK-latest-lin-x64.zip
+curl -sL -o sdk.zip https://vcvrack.com/downloads/Rack-SDK-2.6.6-lin-x64.zip
 unzip -qo sdk.zip && rm sdk.zip
 cd ..
 ```
