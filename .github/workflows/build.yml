@@ -1,0 +1,37 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build (Linux x64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # octopus/ carries the nested firmware submodule
+          submodules: recursive
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libasound2-dev unzip curl
+
+      # Same download the README documents; RACK_DIR defaults to vendor/Rack-SDK
+      - name: Fetch Rack SDK
+        run: |
+          mkdir -p vendor && cd vendor
+          curl -sL -o sdk.zip https://vcvrack.com/downloads/Rack-SDK-latest-lin-x64.zip
+          unzip -qo sdk.zip && rm sdk.zip
+
+      - name: Build plugin
+        run: make
+
+      - name: Tests
+        run: |
+          make multi-test
+          make dltest

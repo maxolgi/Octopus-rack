@@ -1,0 +1,3 @@
+[submodule "octopus"]
+	path = octopus
+	url = https://github.com/maxolgi/Octopus.git

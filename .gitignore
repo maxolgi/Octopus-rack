@@ -1,0 +1,21 @@
+# Build output
+/build/
+/dist/
+/engines/
+vendor/
+
+# C object and dependency files
+*.o
+*.d
+
+# Shared libraries
+*.so
+
+# Editor / IDE
+.vscode/
+.idea/
+*.swp
+*~
+
+# OS files
+.DS_Store
