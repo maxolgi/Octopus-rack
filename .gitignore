@@ -10,6 +10,7 @@ vendor/
 
 # Shared libraries
 *.so
+*.dll
 
 # Editor / IDE
 .vscode/

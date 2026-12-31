@@ -16,9 +16,10 @@ events via the MIDI tap (`oct_set_midi_callback`).
 
 ## Build
 
-Linux x64 only: the engine has ALSA (Linux) and winmm (Windows) backends,
-and this plugin links `-lasound` and `dlopen`s engine DSO copies; there is
-no macOS engine backend.
+macOS is not supported yet: the engine has no darwin backend (its HAL
+alarms are timerfd/WaitableTimer and MIDI is ALSA/winmm only), so a
+CoreMIDI port of the engine would have to come first. Linux and Windows
+x64 are.
 
 Clone with submodules — the engine lives in the `octopus/` submodule:
 
@@ -26,6 +27,8 @@ Clone with submodules — the engine lives in the `octopus/` submodule:
 git clone --recursive https://github.com/maxolgi/Octopus-rack
 cd Octopus-rack
 ```
+
+### Linux
 
 The vendored Rack SDK (`vendor/Rack-SDK`, gitignored) is downloaded
 separately — CI pins the same version, bump both together:
@@ -47,6 +50,25 @@ make install  # install into ~/.local/share/Rack2/plugins-...
 ```
 
 To build against another SDK copy: `make RACK_DIR=/path/to/Rack-SDK`.
+
+### Windows
+
+Requires MSYS2 ucrt64 gcc (auto-detected at `C:\msys64\ucrt64\bin`, same
+as the engine's own `build_win.ps1`) and the Windows Rack SDK
+(`Rack-SDK-<version>-win-x64.zip` from vcvrack.com/downloads) extracted
+to `vendor\Rack-SDK`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build_win.ps1
+```
+
+Builds `plugin.dll` plus the four `engines\engineN.dll` copies and stages
+an installable folder in `dist\Octopus\` — copy it to
+`%LOCALAPPDATA%\Rack2\plugins-win-x64\`. Differences from Linux: the
+`multi-test`/`dltest` checks are not ported yet, and the per-instance
+engine copies stay in `userDir\octopus_engines` after loading, because
+Windows cannot delete a mapped DLL (failed loads clean up; loaded ones
+persist for the process lifetime).
 
 ## Source layout
 

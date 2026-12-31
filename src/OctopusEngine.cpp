@@ -1,8 +1,13 @@
 #include "OctopusEngine.hpp"
 #include "plugin.hpp"
+#ifdef _WIN32
+#define NOMINMAX
+#include <windows.h>
+#else
 #include <dlfcn.h>
-#include <stdlib.h>
 #include <unistd.h>
+#endif
+#include <stdlib.h>
 
 #include <chrono>
 #include <cstdio>
@@ -50,12 +55,43 @@ static const oct_midi_cb_t MIDI_TRAMPS[MAX_ENGINE_SLOTS] = {
 	&midiTramp<1>, &midiTramp<2>, &midiTramp<3>, &midiTramp<4>,
 };
 
-// dlopen() can reuse a handle for another path naming the same inode.
-// mkstemp() gives every acquisition a distinct inode and avoids collisions
-// after plugin reloads.
+#ifdef _WIN32
+#define ENGINE_EXT ".dll"
+
+// Rack hands out UTF-8 paths; the Win32 file/load APIs want UTF-16.
+static std::wstring toWide(const std::string& s) {
+	if (s.empty())
+		return std::wstring();
+	int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), NULL, 0);
+	std::wstring w((size_t)n, L'\0');
+	MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), &w[0], n);
+	return w;
+}
+
+static std::string fromWide(const wchar_t* w) {
+	int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, NULL, 0, NULL, NULL);
+	std::string s((size_t)n > 0 ? n - 1 : 0, '\0');
+	WideCharToMultiByte(CP_UTF8, 0, w, -1, &s[0], n, NULL, NULL);
+	return s;
+}
+
+static void* lookupSymbol(void* handle, const char* name) {
+	return (void*)GetProcAddress((HMODULE)handle, name);
+}
+#else
+#define ENGINE_EXT ".so"
+
+static void* lookupSymbol(void* handle, const char* name) {
+	return dlsym(handle, name);
+}
+#endif
+
+// Every acquisition needs a distinct, exclusively created file: dlopen()
+// can reuse a handle for another path naming the same inode, and plugin
+// reloads must not collide. mkstemp()/GetTempFileNameW() both provide it.
 static bool copyEngineDso(int slot, std::string* path) {
 	std::string source = pluginInstance->path + "/engines/engine" +
-		std::to_string(slot) + ".so";
+		std::to_string(slot) + ENGINE_EXT;
 	std::string dir = rack::asset::userDir + "/octopus_engines";
 	if (!rack::system::isDirectory(dir)) {
 		rack::system::createDirectories(dir);
@@ -63,6 +99,19 @@ static bool copyEngineDso(int slot, std::string* path) {
 			return false;
 	}
 
+#ifdef _WIN32
+	// GetTempFileNameW creates the file exclusively, like mkstemp(). The
+	// .tmp name is irrelevant: the loader does not look at extensions.
+	WCHAR tmp[MAX_PATH];
+	if (GetTempFileNameW(toWide(dir).c_str(), L"eng", 0, tmp) == 0)
+		return false;
+	*path = fromWide(tmp);
+	if (!rack::system::copy(source, *path)) {
+		DeleteFileW(tmp);
+		return false;
+	}
+	return true;
+#else
 	std::string pattern = dir + "/engine" + std::to_string(slot) + "-XXXXXX";
 	std::vector<char> name(pattern.begin(), pattern.end());
 	name.push_back('\0');
@@ -76,6 +125,7 @@ static bool copyEngineDso(int slot, std::string* path) {
 		return false;
 	}
 	return true;
+#endif
 }
 
 std::shared_ptr<EngineInstance> acquireEngine() {
@@ -122,13 +172,14 @@ void shutdownAllEngines() {
 		releaseEngine(instance);
 }
 
-// *(void**)&fn = dlsym(...) is the POSIX-blessed idiom for function
-// pointer lookup; the strict-aliasing technicality is universally fine.
+// The *(void**)&fn = lookupSymbol(...) cast is the blessed idiom for
+// function pointer lookup; the strict-aliasing technicality is universally
+// fine. lookupSymbol() wraps dlsym (POSIX) / GetProcAddress (Windows).
 bool EngineInstance::loadApi() {
 #define SYM(var, name) do { \
-	*(void**)&api_.var = dlsym(dlh_, name); \
+	*(void**)&api_.var = lookupSymbol(dlh_, name); \
 	if (!api_.var) { \
-		fprintf(stderr, "octopus: dlsym %s: %s\n", name, dlerror()); \
+		fprintf(stderr, "octopus: missing symbol %s\n", name); \
 		return false; \
 	} \
 } while (0)
@@ -158,6 +209,16 @@ bool EngineInstance::start(int slot) {
 		fprintf(stderr, "octopus: cannot create a per-instance engine DSO\n");
 		return false;
 	}
+#ifdef _WIN32
+	dlh_ = (void*)LoadLibraryExW(toWide(path).c_str(), NULL, 0);
+	if (!dlh_) {
+		fprintf(stderr, "octopus: LoadLibrary %s failed (%lu)\n",
+			path.c_str(), GetLastError());
+		// Not mapped, so unlike a loaded copy this one can still go.
+		DeleteFileW(toWide(path).c_str());
+		return false;
+	}
+#else
 	dlh_ = dlopen(path.c_str(), RTLD_LOCAL | RTLD_NOW);
 	// The loaded object remains mapped after unlink; no DSO copy accumulates
 	// on disk when modules are recreated.
@@ -166,6 +227,7 @@ bool EngineInstance::start(int slot) {
 		fprintf(stderr, "octopus: dlopen %s: %s\n", path.c_str(), dlerror());
 		return false;
 	}
+#endif
 	if (!loadApi())
 		return false;
 

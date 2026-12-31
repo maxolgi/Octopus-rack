@@ -90,3 +90,40 @@ jobs:
           make_latest: true
           files: dist/*.vcvplugin
           generate_release_notes: true
+
+  build-windows:
+    name: Build (Windows x64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Fetch Rack SDK
+        run: |
+          New-Item -ItemType Directory -Force -Path vendor | Out-Null
+          Push-Location vendor
+          Invoke-WebRequest -Uri "https://vcvrack.com/downloads/Rack-SDK-$env:RACK_SDK_VERSION-win-x64.zip" -OutFile sdk.zip
+          Expand-Archive -Path sdk.zip -Force
+          Remove-Item sdk.zip
+          Pop-Location
+
+      - name: Build plugin (Windows)
+        run: powershell -ExecutionPolicy Bypass -File build_win.ps1
+
+      # Informational: proves the DLLs need nothing beyond system DLLs —
+      # winpthread is linked statically into the engine DLLs.
+      - name: Inspect DLL dependencies
+        run: |
+          $env:Path = "C:\msys64\ucrt64\bin;" + $env:Path
+          objdump -p plugin.dll | Select-String "DLL Name"
+          objdump -p engines\engine1.dll | Select-String "DLL Name"
+
+      - name: Upload plugin artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: octopus-win-x64
+          path: dist/Octopus/
