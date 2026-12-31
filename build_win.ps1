@@ -70,9 +70,13 @@ foreach ($slot in 1..4) {
 }
 
 # --- Plugin DLL ---
-# Flags mirror the SDK's compile.mk/plugin.mk ARCH_WIN sections.
+# Flags mirror the SDK's compile.mk/plugin.mk ARCH_X64 + ARCH_WIN sections.
+# -march=nehalem matters beyond tuning: it defines __SSE4_2__, which keeps
+# Rack's simd headers on native intrinsics — the simde fallback collides
+# with the intrinsic headers windows.h pulls in.
 $cxxFlags = @(
     "-std=c++11",
+    "-march=nehalem",
     "-O3", "-funsafe-math-optimizations", "-fno-omit-frame-pointer", "-g",
     "-Wall", "-Wextra", "-Wno-unused-parameter", "-Wsuggest-override",
     "-D_USE_MATH_DEFINES", "-municode",

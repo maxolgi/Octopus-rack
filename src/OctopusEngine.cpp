@@ -1,7 +1,8 @@
 #include "OctopusEngine.hpp"
 #include "plugin.hpp"
 #ifdef _WIN32
-#define NOMINMAX
+// Requires -march=nehalem (see build_win.ps1): without __SSE4_2__ Rack's
+// simd headers pull in simde, which collides with windows.h's intrinsics.
 #include <windows.h>
 #else
 #include <dlfcn.h>
