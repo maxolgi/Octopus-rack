@@ -102,14 +102,36 @@ jobs:
         with:
           submodules: recursive
 
+      # pwsh steps default to ErrorActionPreference=Continue: cmdlet
+      # failures would exit 0 and leave vendor/ empty. Fail loudly instead.
       - name: Fetch Rack SDK
         run: |
+          $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force -Path vendor | Out-Null
-          Push-Location vendor
-          Invoke-WebRequest -Uri "https://vcvrack.com/downloads/Rack-SDK-$env:RACK_SDK_VERSION-win-x64.zip" -OutFile sdk.zip
-          Expand-Archive -Path sdk.zip -Force
-          Remove-Item sdk.zip
-          Pop-Location
+          Invoke-WebRequest -Uri "https://vcvrack.com/downloads/Rack-SDK-$env:RACK_SDK_VERSION-win-x64.zip" -OutFile vendor\sdk.zip
+          $zip = Get-Item vendor\sdk.zip
+          Write-Host "downloaded $($zip.Length) bytes"
+          if ($zip.Length -lt 100kb) {
+            Write-Host "ERROR: SDK download suspiciously small"
+            exit 1
+          }
+          Expand-Archive -Path vendor\sdk.zip -DestinationPath vendor\_extract -Force
+          # The archive's internal folder name is a VCV packaging detail;
+          # locate the SDK by plugin.mk and normalize to vendor\Rack-SDK.
+          $mk = Get-ChildItem -Path vendor\_extract -Recurse -Filter plugin.mk | Select-Object -First 1
+          if (-not $mk) {
+            Write-Host "ERROR: plugin.mk not found in the SDK archive"
+            Get-ChildItem -Recurse vendor\_extract | Select-Object -First 30 -ExpandProperty FullName
+            exit 1
+          }
+          if (Test-Path vendor\Rack-SDK) { Remove-Item vendor\Rack-SDK -Recurse -Force }
+          Move-Item $mk.Directory.FullName vendor\Rack-SDK
+          if (Test-Path vendor\_extract) { Remove-Item vendor\_extract -Recurse -Force }
+          Remove-Item vendor\sdk.zip -Force
+          if (-not (Test-Path vendor\Rack-SDK\libRack.dll.a)) {
+            Write-Host "ERROR: vendor\Rack-SDK\libRack.dll.a missing after extraction"
+            exit 1
+          }
 
       - name: Build plugin (Windows)
         run: powershell -ExecutionPolicy Bypass -File build_win.ps1
@@ -118,6 +140,7 @@ jobs:
       # winpthread is linked statically into the engine DLLs.
       - name: Inspect DLL dependencies
         run: |
+          $ErrorActionPreference = "Stop"
           $env:Path = "C:\msys64\ucrt64\bin;" + $env:Path
           objdump -p plugin.dll | Select-String "DLL Name"
           objdump -p engines\engine1.dll | Select-String "DLL Name"
