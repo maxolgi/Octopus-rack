@@ -31,7 +31,8 @@ jobs:
       - name: Build plugin
         run: make
 
+      # dltest (dlopen libRack) stays local-only: libRack's runtime deps are
+      # a desktop audio stack (libjack, libpulsecommon-17, libFLAC.so.14)
+      # whose sonames do not exist on ubuntu-latest.
       - name: Tests
-        run: |
-          make multi-test
-          make dltest
+        run: make multi-test
