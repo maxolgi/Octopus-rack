@@ -29,10 +29,6 @@ jobs:
     name: Build (Linux x64)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # contents: write publishes the dev release on pushes to main;
-    # fork PRs get a read-only token regardless.
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v6
         with:
@@ -67,29 +63,14 @@ jobs:
       - name: Test
         run: make multi-test
 
-      # ----- dev release (every push to main, like the Octopus monorepo) ---
       - name: Package .vcvplugin
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: make dist
 
-      - name: Set release metadata
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        id: meta
-        run: |
-          short="${GITHUB_SHA:0:7}"
-          echo "tag=dev-${short}"  >> "$GITHUB_OUTPUT"
-          echo "name=Dev ${short}" >> "$GITHUB_OUTPUT"
-
-      - name: Publish dev release
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v3
+      - name: Upload plugin artifact
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          name: ${{ steps.meta.outputs.name }}
-          prerelease: false
-          make_latest: true
-          files: dist/*.vcvplugin
-          generate_release_notes: true
+          name: octopus-linux-x64
+          path: dist/
 
   build-windows:
     name: Build (Windows x64)
@@ -102,8 +83,6 @@ jobs:
         with:
           submodules: recursive
 
-      # pwsh steps default to ErrorActionPreference=Continue: cmdlet
-      # failures would exit 0 and leave vendor/ empty. Fail loudly instead.
       - name: Fetch Rack SDK
         run: |
           $ErrorActionPreference = "Stop"
@@ -145,8 +124,56 @@ jobs:
           objdump -p plugin.dll | Select-String "DLL Name"
           objdump -p engines\engine1.dll | Select-String "DLL Name"
 
+      # The .vcvplugin (tar+zstd) format is VCV-library infrastructure and
+      # VCV builds from source anyway; a zip of the staged folder is what
+      # manual Windows installation actually uses.
+      - name: Package plugin folder
+        run: |
+          $ErrorActionPreference = "Stop"
+          $v = (Get-Content plugin.json -Raw | ConvertFrom-Json).version
+          Compress-Archive -Path dist\Octopus -DestinationPath "dist\Octopus-$v-win-x64.zip"
+
       - name: Upload plugin artifact
         uses: actions/upload-artifact@v4
         with:
           name: octopus-win-x64
-          path: dist/Octopus/
+          path: dist/Octopus-*.zip
+
+  release:
+    name: Publish dev release
+    needs: [build, build-windows]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Linux artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: octopus-linux-x64
+          path: dist-linux
+
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: octopus-win-x64
+          path: dist-win
+
+      - name: Set release metadata
+        id: meta
+        run: |
+          short="${GITHUB_SHA:0:7}"
+          echo "tag=dev-${short}"  >> "$GITHUB_OUTPUT"
+          echo "name=Dev ${short}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish dev release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: ${{ steps.meta.outputs.name }}
+          prerelease: false
+          make_latest: true
+          files: |
+            dist-linux/*.vcvplugin
+            dist-win/*.zip
+          generate_release_notes: true
