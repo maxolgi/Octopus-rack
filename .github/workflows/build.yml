@@ -3,7 +3,6 @@ name: Build
 on:
   push:
     branches: [main]
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   pull_request:
   workflow_dispatch:
 
@@ -30,8 +29,8 @@ jobs:
     name: Build (Linux x64)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # contents: write is exercised only by the tag-release step; fork PRs
-    # get a read-only token regardless.
+    # contents: write publishes the dev release on pushes to main;
+    # fork PRs get a read-only token regardless.
     permissions:
       contents: write
     steps:
@@ -43,7 +42,7 @@ jobs:
       - name: Install build deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential libasound2-dev unzip curl jq
+          sudo apt-get install -y build-essential libasound2-dev unzip curl
 
       - name: Cache Rack SDK
         id: sdk
@@ -68,23 +67,26 @@ jobs:
       - name: Test
         run: make multi-test
 
-      - name: Check tag matches plugin version
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          tag="${GITHUB_REF_NAME#v}"
-          pkg="$(jq -r .version plugin.json)"
-          if [ "$tag" != "$pkg" ]; then
-            echo "tag v$tag does not match plugin.json version $pkg"
-            exit 1
-          fi
-
+      # ----- dev release (every push to main, like the Octopus monorepo) ---
       - name: Package .vcvplugin
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: make dist
 
-      - name: Upload release asset
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Set release metadata
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        id: meta
+        run: |
+          short="${GITHUB_SHA:0:7}"
+          echo "tag=dev-${short}"  >> "$GITHUB_OUTPUT"
+          echo "name=Dev ${short}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish dev release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v3
         with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: ${{ steps.meta.outputs.name }}
+          prerelease: false
+          make_latest: true
           files: dist/*.vcvplugin
           generate_release_notes: true
